@@ -1,0 +1,124 @@
+---
+name: bootstrap-project
+description: Scaffolds a brand-new software project end-to-end using a multi-agent pipeline — interviews you for stack/CI/CD/infrastructure/preferences, then generates testing, linting, pre-commit, Makefile, MCP config, infrastructure-as-code, CI/CD workflows (wired to how infra changes get applied), observability, architecture docs, debugging config, and starter Claude agents, all wired together consistently. Use when starting a new project from scratch, or invoked as /bootstrap-project <target-directory>.
+---
+
+# Bootstrap Project — multi-phase multi-agent project scaffolder
+
+## When to use
+Invoke when the user wants to start a brand-new project and set up its full tooling baseline in one pass: testing, linting, pre-commit hooks, Makefile, MCP config, infrastructure-as-code, CI/CD pipeline, observability, architecture docs, debugging config, and starter Claude Code agents/skills for that new project.
+
+## Input
+`args` is the target directory for the new project (absolute or relative path). If not given, ask for it along with a project name.
+
+## Staging: build in the scratchpad, promote once at the end
+
+Phases 0-4 never write to the real target directory directly. Instead, resolve a **staging directory** inside the current session's scratchpad (the path given in your system prompt's "Scratchpad Directory" section) — e.g. `<scratchpad>/bootstrap-project/<project-name>` — and `mkdir -p` that instead. Every subagent prompt in Phases 0-4 gets the **staging directory** as "the target project directory" to read/write against, never the real target path. The scratchpad is already pre-authorized for the session, so none of those 12 subagent writes prompt for confirmation, regardless of where the real target lives.
+
+Only one step touches the real target directory: after Phase 4's aggregator finishes, run a single Bash command —
+
+```
+mkdir -p <real-target-dir> && cp -a <staging-dir>/. <real-target-dir>/
+```
+
+— then `rm -rf <staging-dir>`. This is the pipeline's only permission surface for the target directory: one prompt (if it's outside the pre-authorized tree) instead of one per file across every agent. If the copy is denied or fails, leave the staging directory in place (don't delete it) and tell the user exactly where it is so nothing is lost.
+
+If the resolved target directory is outside the current session's working directory (and its already-trusted subtree), mention this to the user once, before Phase 0 starts — that the *final promotion copy* will prompt for confirmation unless the directory was pre-authorized for this session (`claude --add-dir <parent>`, or having started the session inside it). Don't block on this or ask them to restart; staging means it's now a single prompt instead of many, so just flag it so that one prompt isn't a surprise.
+
+## Phase 0 — Interview (you do this directly, no subagents, before any of Phases 1-4 start)
+
+Gather a **Project Profile** by asking the user directly. Use the AskUserQuestion tool for the multiple-choice items, split into groups (max 4 questions per call — that's a hard tool limit, not a pacing choice). Always include a "recommend for me" style option where the user might not have a preference — this must stay stack-agnostic, so never hardcode language options; use free text / "Other" for anything stack-specific.
+
+**Present this as one questionnaire, not a sequential interrogation.** Dispatch all four AskUserQuestion calls (Groups 1-4 below) together in a single message — parallel tool calls, the same way independent subagents get dispatched in one message in later phases — plus the Group 5 open-ended questions as plain text in that same message. Do not wait for Group 1's answer before asking Group 2; there's no dependency between them, so sequencing them one-at-a-time only adds back-and-forth turns for no benefit. The one thing to watch: if the user's answer to an earlier group makes a later question moot (e.g. "no CI/CD" makes runner topology irrelevant), still ask it — reconciling contradictions after the fact is easier than trying to make the questionnaire dynamically branch, and the "recommend"/"not sure" options exist for exactly this case.
+
+**Group 1 — stack basics**
+- Primary language / stack (free text, via an "Other" style option)
+- Package manager (follow-up free text if not obvious from the language)
+- Framework, if any (follow-up free text)
+- Testing framework: "Recommend the idiomatic default" vs "I'll specify one"
+
+**Group 2 — quality & delivery tooling**
+- Linting/formatting: "Recommend the idiomatic default" vs "I'll specify one"
+- CI/CD tool: GitHub Actions / GitLab CI / CircleCI / Jenkins / Other-or-none (ask explicitly — this is the one requirement the user called out by name, never skip it or assume it)
+- MCP integrations needed in this project: GitHub / none for now / not sure-recommend
+- Deployment target: Docker container / Kubernetes / serverless / plain VM / not sure
+
+**Group 3 — infrastructure & CI execution**
+- Infrastructure management tool: Terraform / Pulumi / AWS CDK / Bicep / CloudFormation / none for now / not sure-recommend
+- Infrastructure execution model: developers apply locally / strictly remote — only CI/CD ever applies changes / not sure-recommend (this is independent of the tool choice: it governs where `apply`/`deploy` is allowed to run, not which tool is used)
+- CI/CD runner topology: hosted/managed runners (e.g. GitHub-hosted) / self-hosted or local runners / not sure-recommend
+
+**Group 4 — architecture & ops**
+- Observability needs: basic structured logging only / logging + tracing + metrics (OpenTelemetry) / specific vendor (ask them to name it) / none for now
+- Architecture expectations: start as a monolith / modular monolith with clear boundaries / microservices from day one / not sure-recommend
+- Debugging environment: standard local VSCode debugging / needs remote or in-container debugging / not sure
+
+**Group 5 — project identity (plain conversational text in the same message as Groups 1-4, not AskUserQuestion — these are open-ended, so a multiple-choice tool doesn't fit, and AskUserQuestion rejects a question with fewer than 2 options)**
+Mandatory on every run, never skip or infer it silently even if `args` supplied a directory:
+- Project name
+- Target directory (if not already given via `args` — confirm it either way, since `args` might be relative or shorthand like "same parent folder as this one")
+- Any other hard constraints (compliance, monorepo vs standalone, existing internal conventions to follow)
+
+Once all responses are back (the 4 tool results plus the user's reply to the plain-text questions), write everything collected into `<staging-dir>/PROJECT_PROFILE.md`, following the structure in this skill's sibling `PROJECT_PROFILE.template.md`. This file is the single shared source of truth every subagent reads — do not let any subagent guess at profile answers itself. The profile's own "Target directory" field records the *real* final path (informational, for the record); "Staging directory" records where generation actually happens. Every subagent is still told the staging path directly in its prompt as "the target project directory" — it doesn't need to reconcile the two fields itself.
+
+## Phase 1 — Independent parallel setup (fan-out, single message, run_in_background: false)
+
+Dispatch these 7 subagents in ONE message so they run concurrently. Each only needs `PROJECT_PROFILE.md` — they don't depend on each other's output:
+
+- `bootstrap-testing-setup`
+- `bootstrap-lint-setup`
+- `bootstrap-mcp-setup`
+- `bootstrap-observability-setup`
+- `bootstrap-architecture-setup`
+- `bootstrap-debugging-setup`
+- `bootstrap-infrastructure-setup`
+
+Prompt each with the absolute **staging** directory path (not the real target — see "Staging" above) and an instruction to read `PROJECT_PROFILE.md` there first. **Every agent ends its response with an "Interface" block** stating the exact commands/files later phases need (e.g. `testing-setup` reports the real test command; `lint-setup` reports the real lint/format commands). Capture these — paste them into the Phase 2 prompts.
+
+Also pass `testing-setup`, `lint-setup`, `debugging-setup`, `architecture-setup`, and `infrastructure-setup` the absolute path to this skill's sibling `templates/` directory (i.e. `<dirname of this SKILL.md>/templates`) and tell them to check it for a matching stack template before generating a config file from scratch — see "Token efficiency" below.
+
+## Phase 2 — Dependent parallel setup (fan-out, single message, run_in_background: false)
+
+Dispatch these 3 subagents in ONE message. Each needs the Phase 1 Interface blocks (especially testing-setup's and lint-setup's real commands) pasted directly into its prompt, plus the staging directory and the CI/CD tool named in the profile:
+
+- `bootstrap-precommit-setup`
+- `bootstrap-cicd-setup`
+- `bootstrap-makefile-setup`
+
+These must wire to the ACTUAL commands from Phase 1, never placeholder commands like `npm test` in a non-Node project — that's exactly the kind of drift the aggregator later checks for.
+
+`bootstrap-cicd-setup` additionally needs: the **Infrastructure Interface** block from `infrastructure-setup` (its plan/apply commands, or "none"), and the profile's **Infrastructure execution model** and **CI/CD runner topology** answers — these decide whether the pipeline gets an infra-apply stage at all and what `runs-on`/runner tag it uses.
+
+Pass all three the same absolute `templates/` path from Phase 1 — this is where their Makefile/CI/pre-commit boilerplate should come from when a matching stack template exists.
+
+## Phase 3 — Meta agent setup (sequential, single agent)
+
+Dispatch `bootstrap-agents-setup` with the staging directory, the absolute `templates/` path, the profile, and a summary of everything Phase 1 and 2 created (file list + Interface blocks). It scaffolds the new project's own `.claude/` folder (project instructions + starter subagents) so the project has agentic tooling from day one — this needs the full picture, so it runs after Phases 1-2, not alongside them.
+
+## Phase 4 — Reconciliation (sequential, single agent)
+
+Dispatch `bootstrap-aggregator` with the staging directory and the absolute path to this skill's sibling `scripts/check-drift.sh`. It runs that script first (a fast, deterministic pass checking Makefile ↔ pre-commit ↔ CI command parity, runner topology, infra-apply staging, and `.gitignore` coverage), then re-reads whatever the script can't check (`.claude/CLAUDE.md` accuracy, architecture doc vs. stated scale), fixes any drift it finds, and writes `SETUP-SUMMARY.md` at the (staging) project root with:
+- What was created, by category
+- A "Manual Next Steps" checklist (installing dependencies, adding CI secrets, running `pre-commit install`, etc. — nothing here should have been silently run for the user)
+- Any inconsistency it found and how it resolved it
+
+## Phase 4.5 — Promote staging to the real target (you do this directly, no subagent)
+
+Run the single promotion copy described in "Staging" above: `mkdir -p <real-target-dir> && cp -a <staging-dir>/. <real-target-dir>/`, then `rm -rf <staging-dir>`. This is the first and only time anything in the pipeline touches the real target directory. If this is the one place a permission prompt appears, that's expected and correct — it's now one prompt for the whole pipeline instead of dozens.
+
+## Phase 5 — Report back
+Show the user the real target directory, the path to `SETUP-SUMMARY.md` there, the Manual Next Steps checklist inline, and call out anything the aggregator flagged.
+
+## Design notes (why this shape)
+- The interview is sequential and gates everything else — no specialist agent should be guessing at stack/CI/CD/preferences itself.
+- Phase 1 is safe to parallelize because none of those 7 concerns need to know about each other's output. `infrastructure-setup` only needs the profile (tool + execution model), not any other Phase 1 agent's output.
+- Phase 2 must be dependent (not folded into Phase 1) because Makefile/pre-commit/CI/CD are integration surfaces — they only make sense once real test/lint commands exist, otherwise you get placeholder drift. `cicd-setup` specifically needs `infrastructure-setup`'s Interface block for the same reason: it can't wire a plan/apply stage to commands it doesn't know yet.
+- Phase 3 (`agents-setup`) and Phase 4 (`aggregator`) are deliberately sequential and last: they need the full, finished picture (accurate project instructions; drift-checking) — parallelizing them would mean reconciling against half-finished state.
+- No subagent ever runs installs (`npm install`, `pip install`, etc.), runs `terraform apply`/`pulumi up`/any real provisioning command, or touches real CI/CD secrets — they generate config and documentation only; anything that touches the outside world is left as an explicit manual step in `SETUP-SUMMARY.md`. This holds even when the profile says infra execution is "strictly remote": the CI/CD workflow file is generated with an apply *stage*, but it still only runs for real once the human adds real cloud credentials as CI secrets — the pipeline itself never provisions anything during setup.
+- The infra execution model (local vs. strictly remote) is deliberately a separate interview question from the infra tool choice and from CI/CD runner topology — a team can use Terraform applied locally on hosted runners, or Pulumi applied only via CI on self-hosted runners, and so on. Conflating these would force `cicd-setup` to guess.
+- Generation happens in a scratchpad staging directory, not the real target, because the real target is frequently outside the session's pre-authorized tree — a first real run needing 12 separate subagents to each write outside that tree produced a permission prompt on essentially every file. The scratchpad is already trusted for the session, so staging there means Phases 0-4 run prompt-free regardless of where the project will finally live; the entire pipeline's exposure to the target directory collapses to one `cp -a` at the end (Phase 4.5), which is the only place a prompt can still appear.
+
+## Token efficiency
+- `templates/` (sibling of this file) holds ready-made boilerplate for common stacks (Node, Python, Go) and for Terraform — a Makefile skeleton, lint configs, CI workflow files, pre-commit configs, base `.tf` files, `.vscode/launch.json` debug configs, `.gitignore`, and a stack-agnostic ADR template — plus `templates/claude-agents/` for the starter `code-reviewer`/`tdd-developer` subagents `agents-setup` writes into every new project. `testing-setup`, `lint-setup`, `precommit-setup`, `cicd-setup`, `makefile-setup`, `infrastructure-setup`, `debugging-setup`, `architecture-setup`, and `agents-setup` are instructed to `cp` + `sed`-substitute a matching template via Bash instead of generating the file's contents as output tokens, when one exists for the detected stack/tool. This is a fast path only — an unmatched stack or unusual requirement always falls back to normal generation.
+- `mcp-setup`, `debugging-setup`, `precommit-setup`, and `makefile-setup` run on `model: haiku` — their output is boilerplate assembly from the Interface blocks and profile, not judgment-heavy design work. Every other agent, including `infrastructure-setup` (choosing module structure, state backend, and honoring the execution model is a real judgment call), stays on `sonnet`.
+- `scripts/check-drift.sh` (sibling of this file) turns most of `aggregator`'s reconciliation pass from LLM re-reading into a deterministic grep-based check. In practice this was the single most expensive step in the pipeline (roughly a quarter of total tokens across all 12 agents in one real run) precisely because "re-read every file and cross-reference every command by hand" is expensive when done as pure reasoning. The script now does that triage; the aggregator spends its tokens on the fixes and on the handful of checks that genuinely need judgment (CLAUDE.md accuracy, architecture-vs-scale fit) instead of on discovery.

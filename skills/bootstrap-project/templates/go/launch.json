@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug App",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/{{ENTRY_PATH}}"
+    },
+    {
+      "name": "Debug Tests",
+      "type": "go",
+      "request": "launch",
+      "mode": "test",
+      "program": "${workspaceFolder}/{{TEST_DIR}}"
+    }
+    // Attach-mode (remote/in-container) example — uncomment and fill in if needed:
+    // ,{
+    //   "name": "Attach Remote",
+    //   "type": "go",
+    //   "request": "attach",
+    //   "mode": "remote",
+    //   "remotePath": "{{REMOTE_ROOT}}",
+    //   "port": {{REMOTE_DEBUG_PORT}},
+    //   "host": "{{REMOTE_HOST}}"
+    // }
+  ]
+}

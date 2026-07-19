@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug App",
+      "program": "${workspaceFolder}/{{ENTRY_FILE}}",
+      "skipFiles": ["<node_internals>/**"],
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug Tests",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/{{TEST_BIN}}",
+      "args": ["--runInBand"],
+      "skipFiles": ["<node_internals>/**"],
+      "console": "integratedTerminal"
+    }
+    // Attach-mode (remote/in-container) example — uncomment and fill in if needed:
+    // {
+    //   "type": "node",
+    //   "request": "attach",
+    //   "name": "Attach to Remote",
+    //   "address": "{{REMOTE_HOST}}",
+    //   "port": {{REMOTE_DEBUG_PORT}},
+    //   "localRoot": "${workspaceFolder}",
+    //   "remoteRoot": "{{REMOTE_ROOT}}"
+    // }
+  ]
+}
