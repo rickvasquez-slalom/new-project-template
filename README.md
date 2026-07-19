@@ -38,25 +38,15 @@ git merge upstream/main   # or rebase, resolve conflicts against your customized
 
 ## Use
 
-From any new, empty project directory:
+From inside the project directory to scaffold:
 
 ```
 /bootstrap-project
 ```
 
-or point it at a directory to create:
+The target is always the current working directory — the skill never asks for a project name or a target path; the directory's basename becomes the project name automatically. `cd` into the right place first.
 
-```
-/bootstrap-project ~/code/my-new-service
-```
-
-Phases 0-4 build the project inside the session's scratchpad (already pre-authorized), not the target directory itself, so none of the 12 setup subagents prompt for confirmation while generating files. The **only** step that touches the real target directory is a single copy at the very end (Phase 4.5), after everything is reconciled. That means at most **one** permission prompt for the whole run, regardless of how many files get created — down from one prompt per file/agent in earlier versions of this skill.
-
-If you'd rather avoid even that one prompt, pre-authorize the target directory before invoking the skill:
-- launch the session with `claude --add-dir ~/code` (its parent), or
-- start the session already inside `~/code` (or wherever the new project should live).
-
-Do this *before* running `/bootstrap-project` if you want it — it can't grant itself access mid-run. This only applies to the *target* directory, which is different every run; the skill's own `templates/`/`agents/` (a fixed, trusted path) are already allowlisted by `make install` — see [Token efficiency](#token-efficiency).
+Phases 0-4 build the project inside the session's scratchpad (already pre-authorized), not the target directory itself, so none of the 12 setup subagents prompt for confirmation while generating files. The **only** step that touches the real target directory is a single copy at the very end (Phase 4.5), after everything is reconciled. Since the target is always the current (already-trusted) working directory, that copy normally doesn't prompt for permission either.
 
 ## How it works
 
