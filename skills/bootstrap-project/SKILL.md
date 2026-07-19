@@ -27,19 +27,21 @@ If the resolved target directory is outside the current session's working direct
 
 ## Phase 0 — Interview (you do this directly, no subagents, before any of Phases 1-4 start)
 
-Gather a **Project Profile** by asking the user directly. Use the AskUserQuestion tool for the multiple-choice items, split into groups (max 4 questions per call — that's a hard tool limit, not a pacing choice). Always include a "recommend for me" style option where the user might not have a preference — this must stay stack-agnostic, so never hardcode language options; use free text / "Other" for anything stack-specific.
+Gather a **Project Profile** by asking the user directly. Use the AskUserQuestion tool for the multiple-choice items, split into groups (max 4 questions per call — that's a hard tool limit, not a pacing choice). Always include a "recommend for me" style option where the user might not have a preference — this must stay stack-agnostic, so never hardcode language options as the *only* possibilities; give a few common examples plus a "not sure" option, and the rest is covered below.
 
-**Present this as one questionnaire, not a sequential interrogation.** Dispatch all four AskUserQuestion calls (Groups 1-4 below) together in a single message — parallel tool calls, the same way independent subagents get dispatched in one message in later phases — plus the Group 5 open-ended questions as plain text in that same message. Do not wait for Group 1's answer before asking Group 2; there's no dependency between them, so sequencing them one-at-a-time only adds back-and-forth turns for no benefit. The one thing to watch: if the user's answer to an earlier group makes a later question moot (e.g. "no CI/CD" makes runner topology irrelevant), still ask it — reconciling contradictions after the fact is easier than trying to make the questionnaire dynamically branch, and the "recommend"/"not sure" options exist for exactly this case.
+**Every question must be answerable in that one call — never a listed option whose entire job is "let me type something."** AskUserQuestion already gives every question a built-in "Other" choice that opens a free-text box; that's the only free-text mechanism there is. Do not add a redundant listed option like "I'll specify one" or "ask them to name it" — clicking a plain listed option does *not* open a text field, so an option like that is a dead end, and a follow-up question asked outside the tool renders with no options window at all (this is what got stuck on "which framework"). So: every listed option should be a real, meaningful, directly-selectable answer (or a "not sure — recommend" catch-all); if the user wants something not listed, they use the tool's own "Other" — never write a second question or a bare-text prompt to capture what "Other" already captures.
+
+**Dispatch Groups 1-4 as separate, sequential AskUserQuestion calls — never more than one pending at a time.** AskUserQuestion is an interactive UI tool: firing multiple calls in parallel in one message leaves more than one question-window pending at once, and in practice the harness fails to close/resume properly once the user answers past the first — the window for a later group can stay open with no further response even though the answer was captured (observed getting stuck on Group 2's last question, "deployment target"). So send Group 1, wait for its result, send Group 2, wait, and so on through Group 4, then ask the Group 5 open-ended questions as plain conversational text (no tool call needed — free text has no window to get stuck). This costs a few extra turns versus true parallel dispatch, but a stuck UI costs the whole interview. The one thing to watch regardless of ordering: if the user's answer to an earlier group makes a later question moot (e.g. "no CI/CD" makes runner topology irrelevant), still ask it — reconciling contradictions after the fact is easier than trying to make the questionnaire dynamically branch, and the "recommend"/"not sure" options exist for exactly this case.
 
 **Group 1 — stack basics**
-- Primary language / stack (free text, via an "Other" style option)
-- Package manager (follow-up free text if not obvious from the language)
-- Framework, if any (follow-up free text)
-- Testing framework: "Recommend the idiomatic default" vs "I'll specify one"
+- Primary language / stack: a few common examples (e.g. "Python", "Node / TypeScript", "Go") plus "Not sure — recommend one for me"; the user reaches anything else via the tool's own "Other".
+- Package manager: e.g. "Use the stack's default" / "Not sure — recommend one"; a specific manager (poetry, pnpm, etc.) is named via "Other", not a separate question.
+- Framework, if any: e.g. "None / plain" / "Not sure — recommend one"; a specific framework (FastAPI, Express, etc.) is named via "Other".
+- Testing framework: "Recommend the idiomatic default" / "None — skip testing setup for now"; a specific framework is named via "Other".
 
 **Group 2 — quality & delivery tooling**
-- Linting/formatting: "Recommend the idiomatic default" vs "I'll specify one"
-- CI/CD tool: GitHub Actions / GitLab CI / CircleCI / Jenkins / Other-or-none (ask explicitly — this is the one requirement the user called out by name, never skip it or assume it)
+- Linting/formatting: "Recommend the idiomatic default" / "None — skip for now"; a specific tool is named via "Other".
+- CI/CD tool: GitHub Actions / GitLab CI / CircleCI / Jenkins / none (ask explicitly — this is the one requirement the user called out by name, never skip it or assume it; a tool not listed is named via "Other")
 - MCP integrations needed in this project: GitHub / none for now / not sure-recommend
 - Deployment target: Docker container / Kubernetes / serverless / plain VM / not sure
 
@@ -49,17 +51,17 @@ Gather a **Project Profile** by asking the user directly. Use the AskUserQuestio
 - CI/CD runner topology: hosted/managed runners (e.g. GitHub-hosted) / self-hosted or local runners / not sure-recommend
 
 **Group 4 — architecture & ops**
-- Observability needs: basic structured logging only / logging + tracing + metrics (OpenTelemetry) / specific vendor (ask them to name it) / none for now
+- Observability needs: basic structured logging only / logging + tracing + metrics (OpenTelemetry) / none for now / not sure-recommend; a specific vendor (Datadog, etc.) is named via "Other".
 - Architecture expectations: start as a monolith / modular monolith with clear boundaries / microservices from day one / not sure-recommend
 - Debugging environment: standard local VSCode debugging / needs remote or in-container debugging / not sure
 
-**Group 5 — project identity (plain conversational text in the same message as Groups 1-4, not AskUserQuestion — these are open-ended, so a multiple-choice tool doesn't fit, and AskUserQuestion rejects a question with fewer than 2 options)**
+**Group 5 — project identity (plain conversational text after Group 4 resolves, not AskUserQuestion — these are open-ended, so a multiple-choice tool doesn't fit, and AskUserQuestion rejects a question with fewer than 2 options)**
 Mandatory on every run, never skip or infer it silently even if `args` supplied a directory:
 - Project name
 - Target directory (if not already given via `args` — confirm it either way, since `args` might be relative or shorthand like "same parent folder as this one")
 - Any other hard constraints (compliance, monorepo vs standalone, existing internal conventions to follow)
 
-Once all responses are back (the 4 tool results plus the user's reply to the plain-text questions), write everything collected into `<staging-dir>/PROJECT_PROFILE.md`, following the structure in this skill's sibling `PROJECT_PROFILE.template.md`. This file is the single shared source of truth every subagent reads — do not let any subagent guess at profile answers itself. The profile's own "Target directory" field records the *real* final path (informational, for the record); "Staging directory" records where generation actually happens. Every subagent is still told the staging path directly in its prompt as "the target project directory" — it doesn't need to reconcile the two fields itself.
+Once all responses are back (the 4 sequential tool results plus the user's reply to the plain-text questions), write everything collected into `<staging-dir>/PROJECT_PROFILE.md`, following the structure in this skill's sibling `PROJECT_PROFILE.template.md`. This file is the single shared source of truth every subagent reads — do not let any subagent guess at profile answers itself. The profile's own "Target directory" field records the *real* final path (informational, for the record); "Staging directory" records where generation actually happens. Every subagent is still told the staging path directly in its prompt as "the target project directory" — it doesn't need to reconcile the two fields itself.
 
 ### Self-target guard (run before writing the profile)
 
