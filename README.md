@@ -16,6 +16,26 @@ Start a new Claude Code session afterward (subagents and skills are discovered a
 
 Run `make help` to see available commands.
 
+## Fork this project
+
+This repo is meant to be forked, not shared as a single global install. Fork it, then customize before running `make install`:
+
+- **`skills/bootstrap-project/templates/`** — swap in your own org's boilerplate (lint configs, CI workflows, Makefile conventions, ADR template) so every project this tool scaffolds already matches your standards instead of generic defaults.
+- **`agents/`** — edit any of the 12 setup agents' prompts, or `templates/claude-agents/` (the starter `code-reviewer`/`tdd-developer` subagents every scaffolded project gets) to match how your team actually works.
+- **`skills/bootstrap-project/PROJECT_PROFILE.template.md`** — adjust the interview questions themselves if your org has fixed defaults for some of them (e.g. always Terraform, always GitHub Actions).
+
+Each fork runs `make install` independently — it symlinks *that fork's* `skills/` and `agents/` into *that user's* `~/.claude/`, so customizations stay local to the fork and don't require touching this upstream repo.
+
+`/bootstrap-project` also guards against the one mistake this distribution model makes easy: pointing it at the fork's own repo (e.g. running it with no `args` from inside your clone). Before writing anything, Phase 0 checks whether the resolved target directory already looks like a bootstrap-project repo and refuses to proceed if so — otherwise Phase 4.5's promotion copy would overwrite this repo's own `README.md`, `install.sh`, `skills/`, and `agents/` with the newly generated project's files.
+
+**Staying current with upstream:** since forks diverge, pull improvements deliberately instead of assuming they arrive automatically:
+
+```bash
+git remote add upstream git@github.com:rickvasquez-slalom/new-project-template.git
+git fetch upstream
+git merge upstream/main   # or rebase, resolve conflicts against your customized templates/agents
+```
+
 ## Use
 
 From any new, empty project directory:

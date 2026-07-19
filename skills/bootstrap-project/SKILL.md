@@ -61,6 +61,16 @@ Mandatory on every run, never skip or infer it silently even if `args` supplied 
 
 Once all responses are back (the 4 tool results plus the user's reply to the plain-text questions), write everything collected into `<staging-dir>/PROJECT_PROFILE.md`, following the structure in this skill's sibling `PROJECT_PROFILE.template.md`. This file is the single shared source of truth every subagent reads — do not let any subagent guess at profile answers itself. The profile's own "Target directory" field records the *real* final path (informational, for the record); "Staging directory" records where generation actually happens. Every subagent is still told the staging path directly in its prompt as "the target project directory" — it doesn't need to reconcile the two fields itself.
 
+### Self-target guard (run before writing the profile)
+
+Since this skill itself ships as a forkable repo, guard against the resolved target directory being the bootstrap-project tool's own repo (this fork, or any other bootstrap-project checkout) — accepting that target would mean Phase 4.5 later `cp -a`s a freshly generated project on top of the tool's own `README.md`, `install.sh`, `skills/`, and `agents/`, clobbering it. Run a single check via Bash:
+
+```bash
+test -f "<resolved-target-dir>/skills/bootstrap-project/SKILL.md" && echo BLOCK || echo OK
+```
+
+If it prints `BLOCK`, stop before creating the staging directory or proceeding to Phase 1. Tell the user the target directory looks like a bootstrap-project source repo, not a new project to scaffold, and ask them to pick a different target directory (re-asking just the Group 5 target-directory question, not the whole interview). If it prints `OK` (including when the target doesn't exist yet, which is the normal case), proceed as usual.
+
 ## Phase 1 — Independent parallel setup (fan-out, single message, run_in_background: false)
 
 Dispatch these 7 subagents in ONE message so they run concurrently. Each only needs `PROJECT_PROFILE.md` — they don't depend on each other's output:
@@ -115,6 +125,7 @@ Show the user the real target directory, the path to `SETUP-SUMMARY.md` there, t
 - Phase 2 must be dependent (not folded into Phase 1) because Makefile/pre-commit/CI/CD are integration surfaces — they only make sense once real test/lint commands exist, otherwise you get placeholder drift. `cicd-setup` specifically needs `infrastructure-setup`'s Interface block for the same reason: it can't wire a plan/apply stage to commands it doesn't know yet.
 - Phase 3 (`agents-setup`) and Phase 4 (`aggregator`) are deliberately sequential and last: they need the full, finished picture (accurate project instructions; drift-checking) — parallelizing them would mean reconciling against half-finished state.
 - No subagent ever runs installs (`npm install`, `pip install`, etc.), runs `terraform apply`/`pulumi up`/any real provisioning command, or touches real CI/CD secrets — they generate config and documentation only; anything that touches the outside world is left as an explicit manual step in `SETUP-SUMMARY.md`. This holds even when the profile says infra execution is "strictly remote": the CI/CD workflow file is generated with an apply *stage*, but it still only runs for real once the human adds real cloud credentials as CI secrets — the pipeline itself never provisions anything during setup.
+- The self-target guard in Phase 0 exists because this skill is distributed as a fork-per-user repo (see the project README's "Fork this project" section), not a single shared install — so "the target directory happens to be the tool's own repo" is a real, easy-to-hit mistake (e.g. running the skill with no `args` from inside the fork), not just a hypothetical. A single `test -f` before staging even begins is cheap enough to run unconditionally on every invocation.
 - The infra execution model (local vs. strictly remote) is deliberately a separate interview question from the infra tool choice and from CI/CD runner topology — a team can use Terraform applied locally on hosted runners, or Pulumi applied only via CI on self-hosted runners, and so on. Conflating these would force `cicd-setup` to guess.
 - Generation happens in a scratchpad staging directory, not the real target, because the real target is frequently outside the session's pre-authorized tree — a first real run needing 12 separate subagents to each write outside that tree produced a permission prompt on essentially every file. The scratchpad is already trusted for the session, so staging there means Phases 0-4 run prompt-free regardless of where the project will finally live; the entire pipeline's exposure to the target directory collapses to one `cp -a` at the end (Phase 4.5), which is the only place a prompt can still appear.
 
