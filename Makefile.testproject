@@ -1,0 +1,36 @@
+.DEFAULT_GOAL := help
+
+install: ## Install dependencies
+	python -m venv venv && ./venv/bin/pip install -r requirements.txt
+
+dev: ## Run in watch/dev mode
+	./venv/bin/uvicorn app.main:app --reload
+
+test: ## Run the test suite
+	pytest
+
+lint: ## Run the linter
+	ruff check .
+
+format: ## Auto-format the codebase
+	ruff format .
+
+build: ## Build the project
+	@echo "No build step for this Python project"
+
+run: ## Run the project
+	./venv/bin/uvicorn app.main:app
+
+clean: ## Remove build artifacts
+	rm -rf venv __pycache__ .pytest_cache .ruff_cache build dist *.egg-info .coverage htmlcov
+
+infra-plan: ## Plan infrastructure changes
+	terraform -chdir=infra plan
+
+infra-apply: ## Apply infrastructure changes
+	terraform -chdir=infra apply
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}'
+
+.PHONY: install dev test lint format build run clean infra-plan infra-apply help

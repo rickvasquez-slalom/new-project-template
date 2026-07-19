@@ -1,0 +1,69 @@
+name: testproject CI
+
+# Distinct workflow filename/job/workflow names (testproject-ci.yml, "testproject CI")
+# deliberately avoid colliding with any pre-existing .github/workflows/ used by
+# the bootstrap-project tool itself in the real target repo (see PROJECT_PROFILE.md
+# self-target note). This file only governs the generated "testproject" app.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    name: Lint & test (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint (ruff check)
+        run: ruff check .
+
+      - name: Format check (ruff format --check)
+        run: ruff format --check .
+
+      - name: Test (pytest)
+        run: pytest
+
+  docker-build:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (not pushed)
+        run: docker build -t testproject:ci .
+        # This only validates that the image builds. It intentionally does NOT
+        # push to any registry or deploy anywhere — that requires registry
+        # credentials this pipeline does not have. See docs/cicd-setup.md for
+        # the manual next steps to wire up a real push/deploy.
+
+  infra-plan:
+    name: Terraform plan (read-only)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform init
+        run: terraform -chdir=infra init
+
+      - name: Terraform plan (dry run only, never applies)
+        run: terraform -chdir=infra plan
+        # Per docs/infrastructure.md, the infra execution model is "developers
+        # apply locally" — CI only ever plans/previews for PR visibility.
+        # `terraform apply` is intentionally NEVER run in this workflow; state
+        # is local/gitignored, so a real remote-state-backed `init` here would
+        # also need a backend before this job can succeed against real state.

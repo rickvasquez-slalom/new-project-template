@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Python: Debug App",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--reload"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Python: Debug Tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${workspaceFolder}/tests"],
+      "console": "integratedTerminal"
+    }
+  ]
+  // Attach-mode (remote/in-container) example — uncomment and fill in if needed:
+  // ,{
+  //   "name": "Python: Attach Remote",
+  //   "type": "debugpy",
+  //   "request": "attach",
+  //   "connect": { "host": "{{REMOTE_HOST}}", "port": {{REMOTE_DEBUG_PORT}} },
+  //   "pathMappings": [{ "localRoot": "${workspaceFolder}", "remoteRoot": "{{REMOTE_ROOT}}" }]
+  // }
+}

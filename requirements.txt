@@ -1,0 +1,21 @@
+# Runtime, test, lint, and dev dependencies for testproject.
+# Installed together via `make install` (pip install -r requirements.txt),
+# matching this project's single-requirements-file, pip + venv setup
+# (per PROJECT_PROFILE.md — no Poetry/uv, no split requirements-dev.txt).
+
+# Runtime
+fastapi
+uvicorn[standard]
+
+# Testing
+pytest
+httpx  # required by fastapi.testclient.TestClient (tests/test_health.py)
+
+# Linting / formatting
+ruff
+
+# Pre-commit hook runner (see .pre-commit-config.yaml)
+pre-commit
+
+# Local debugging (see DEBUGGING.md, .vscode/launch.json)
+debugpy
