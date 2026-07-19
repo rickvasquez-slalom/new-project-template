@@ -63,13 +63,21 @@ Once all responses are back (the 4 tool results plus the user's reply to the pla
 
 ### Self-target guard (run before writing the profile)
 
-Since this skill itself ships as a forkable repo, guard against the resolved target directory being the bootstrap-project tool's own repo (this fork, or any other bootstrap-project checkout) — accepting that target would mean Phase 4.5 later `cp -a`s a freshly generated project on top of the tool's own `README.md`, `install.sh`, `skills/`, and `agents/`, clobbering it. Run a single check via Bash:
+Since this skill itself ships as a forkable repo, guard against the resolved target directory being the bootstrap-project tool's own repo (this fork, or any other bootstrap-project checkout) — accepting that target risks Phase 4.5 later `cp -a`-ing a freshly generated project on top of the tool's own `README.md`, `install.sh`, `skills/`, and `agents/`. Run a single check via Bash:
 
 ```bash
 test -f "<resolved-target-dir>/skills/bootstrap-project/SKILL.md" && echo BLOCK || echo OK
 ```
 
-If it prints `BLOCK`, stop before creating the staging directory or proceeding to Phase 1. Tell the user the target directory looks like a bootstrap-project source repo, not a new project to scaffold, and ask them to pick a different target directory (re-asking just the Group 5 target-directory question, not the whole interview). If it prints `OK` (including when the target doesn't exist yet, which is the normal case), proceed as usual.
+If it prints `OK` (including when the target doesn't exist yet, the normal case), proceed as usual.
+
+If it prints `BLOCK`, do not silently refuse and do not silently proceed either — this is usually a mistake (e.g. running with no `args` from inside the fork) but is occasionally deliberate (the fork itself is the project being worked on — e.g. a bootcamp/capstone deliverable that wants its own tests/lint/CI added on top of the skill source). Stop and ask the user directly via AskUserQuestion, naming the concrete files at risk (this repo's `README.md`, `install.sh`, `skills/`, `agents/`, plus anything Phase 1/2 would generate that collides by name, e.g. `Makefile`), with these options:
+
+1. **Add missing tooling to this repo without overwriting existing files** — treat the fork itself as the project. Build normally in staging, but at Phase 4.5 only copy files that don't already exist in the target; same-named collisions (`Makefile`, `README.md`, `install.sh`, etc.) are skipped, not overwritten, and listed as a conflict in `SETUP-SUMMARY.md`'s Manual Next Steps for the user to merge by hand.
+2. **Fully overwrite in place** — proceed exactly like a normal run, using the current repo as the real target; Phase 4.5's `cp -a` will overwrite any colliding filenames, discarding the tool's own source except what survives in git history. Before the user commits to this option, check `git remote -v` and whether HEAD is pushed (`git log origin/<branch>..HEAD`) and tell them what's recoverable and what isn't, so the confirmation is actually informed.
+3. **Use a different directory** — re-ask only the Group 5 target-directory question, then re-run this guard against the new target.
+
+Proceed only once the user has picked one of these — never assume based on how a previous run in this session went, since the answer is specific to this target directory and this moment.
 
 ## Phase 1 — Independent parallel setup (fan-out, single message, run_in_background: false)
 
@@ -116,6 +124,8 @@ Dispatch `bootstrap-aggregator` with the staging directory and the absolute path
 
 Run the single promotion copy described in "Staging" above: `mkdir -p <real-target-dir> && cp -a <staging-dir>/. <real-target-dir>/`, then `rm -rf <staging-dir>`. This is the first and only time anything in the pipeline touches the real target directory. If this is the one place a permission prompt appears, that's expected and correct — it's now one prompt for the whole pipeline instead of dozens.
 
+**Exception:** if the self-target guard fired earlier and the user picked "add missing tooling without overwriting," don't run the blind `cp -a`. Instead, for each file under `<staging-dir>`, copy it only if no file of that same relative path already exists under `<real-target-dir>`; skip and record (path + which agent generated it) anything that would collide. Still `rm -rf <staging-dir>` afterward, and fold the skipped-file list into `SETUP-SUMMARY.md`'s Manual Next Steps so the user knows what to merge by hand.
+
 ## Phase 5 — Report back
 Show the user the real target directory, the path to `SETUP-SUMMARY.md` there, the Manual Next Steps checklist inline, and call out anything the aggregator flagged.
 
@@ -125,7 +135,7 @@ Show the user the real target directory, the path to `SETUP-SUMMARY.md` there, t
 - Phase 2 must be dependent (not folded into Phase 1) because Makefile/pre-commit/CI/CD are integration surfaces — they only make sense once real test/lint commands exist, otherwise you get placeholder drift. `cicd-setup` specifically needs `infrastructure-setup`'s Interface block for the same reason: it can't wire a plan/apply stage to commands it doesn't know yet.
 - Phase 3 (`agents-setup`) and Phase 4 (`aggregator`) are deliberately sequential and last: they need the full, finished picture (accurate project instructions; drift-checking) — parallelizing them would mean reconciling against half-finished state.
 - No subagent ever runs installs (`npm install`, `pip install`, etc.), runs `terraform apply`/`pulumi up`/any real provisioning command, or touches real CI/CD secrets — they generate config and documentation only; anything that touches the outside world is left as an explicit manual step in `SETUP-SUMMARY.md`. This holds even when the profile says infra execution is "strictly remote": the CI/CD workflow file is generated with an apply *stage*, but it still only runs for real once the human adds real cloud credentials as CI secrets — the pipeline itself never provisions anything during setup.
-- The self-target guard in Phase 0 exists because this skill is distributed as a fork-per-user repo (see the project README's "Fork this project" section), not a single shared install — so "the target directory happens to be the tool's own repo" is a real, easy-to-hit mistake (e.g. running the skill with no `args` from inside the fork), not just a hypothetical. A single `test -f` before staging even begins is cheap enough to run unconditionally on every invocation.
+- The self-target guard in Phase 0 exists because this skill is distributed as a fork-per-user repo (see the project README's "Fork this project" section), not a single shared install — so "the target directory happens to be the tool's own repo" is a real, easy-to-hit mistake (e.g. running the skill with no `args` from inside the fork), not just a hypothetical. A single `test -f` before staging even begins is cheap enough to run unconditionally on every invocation. It asks rather than hard-blocks, because the same trigger also covers a legitimate case: someone deliberately turning the fork itself into their project (e.g. a bootcamp capstone that ships as this repo) and wanting tooling added on top of it without losing the skill source.
 - The infra execution model (local vs. strictly remote) is deliberately a separate interview question from the infra tool choice and from CI/CD runner topology — a team can use Terraform applied locally on hosted runners, or Pulumi applied only via CI on self-hosted runners, and so on. Conflating these would force `cicd-setup` to guess.
 - Generation happens in a scratchpad staging directory, not the real target, because the real target is frequently outside the session's pre-authorized tree — a first real run needing 12 separate subagents to each write outside that tree produced a permission prompt on essentially every file. The scratchpad is already trusted for the session, so staging there means Phases 0-4 run prompt-free regardless of where the project will finally live; the entire pipeline's exposure to the target directory collapses to one `cp -a` at the end (Phase 4.5), which is the only place a prompt can still appear.
 

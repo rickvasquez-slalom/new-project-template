@@ -26,7 +26,7 @@ This repo is meant to be forked, not shared as a single global install. Fork it,
 
 Each fork runs `make install` independently — it symlinks *that fork's* `skills/` and `agents/` into *that user's* `~/.claude/`, so customizations stay local to the fork and don't require touching this upstream repo.
 
-`/bootstrap-project` also guards against the one mistake this distribution model makes easy: pointing it at the fork's own repo (e.g. running it with no `args` from inside your clone). Before writing anything, Phase 0 checks whether the resolved target directory already looks like a bootstrap-project repo and refuses to proceed if so — otherwise Phase 4.5's promotion copy would overwrite this repo's own `README.md`, `install.sh`, `skills/`, and `agents/` with the newly generated project's files.
+`/bootstrap-project` also guards against the one mistake this distribution model makes easy: pointing it at the fork's own repo (e.g. running it with no `args` from inside your clone). Before writing anything, Phase 0 checks whether the resolved target directory already looks like a bootstrap-project repo, and if so stops to ask how to proceed — since Phase 4.5's promotion copy would otherwise overwrite this repo's own `README.md`, `install.sh`, `skills/`, and `agents/` with the newly generated project's files. You get three options: add tooling to the fork without touching existing files, fully overwrite in place (with a git-recoverability check first), or pick a different target directory.
 
 **Staying current with upstream:** since forks diverge, pull improvements deliberately instead of assuming they arrive automatically:
 
