@@ -35,31 +35,39 @@ Gather a **Project Profile** by asking the user directly. Use the AskUserQuestio
 
 **Group 1 — stack basics**
 - Primary language / stack: a few common examples (e.g. "Python", "Node / TypeScript", "Go") plus "Not sure — recommend one for me"; the user reaches anything else via the tool's own "Other".
+- Language/runtime version: this is always asked, never inferred — "Latest LTS / stable release (recommended)" / "Latest release, even bleeding-edge" / "Not sure — recommend one for me"; a specific pinned version (e.g. "Python 3.11", "Node 20") is named via "Other". Options stay generic here since the concrete version depends on whichever language was picked above — resolve the actual number (e.g. "Node 20 LTS") once you know both answers, when writing the profile.
 - Package manager: e.g. "Use the stack's default" / "Not sure — recommend one"; a specific manager (poetry, pnpm, etc.) is named via "Other", not a separate question.
 - Framework, if any: e.g. "None / plain" / "Not sure — recommend one"; a specific framework (FastAPI, Express, etc.) is named via "Other".
-- Testing framework: "Recommend the idiomatic default" / "None — skip testing setup for now"; a specific framework is named via "Other".
 
-**Group 2 — quality & delivery tooling**
+**Group 2 — testing & quality tooling**
+- Testing framework: "Recommend the idiomatic default" / "None — skip testing setup for now"; a specific framework is named via "Other".
 - Linting/formatting: "Recommend the idiomatic default" / "None — skip for now"; a specific tool is named via "Other".
 - CI/CD tool: GitHub Actions / GitLab CI / CircleCI / Jenkins / none (ask explicitly — this is the one requirement the user called out by name, never skip it or assume it; a tool not listed is named via "Other")
 - MCP integrations needed in this project: GitHub / none for now / not sure-recommend
-- Deployment target: Docker container / Kubernetes / serverless / plain VM / not sure
 
-**Group 3 — infrastructure & CI execution**
+**Group 3 — deployment & cloud**
+- Deployment target: Docker container / Kubernetes / serverless / plain VM / not sure
+- Cloud provider, if any: AWS / Azure / GCP / none — local/on-prem only (ask explicitly, every run — never assume "none" just because the deployment target sounds local; a provider not listed, e.g. a smaller host, is named via "Other")
 - Infrastructure management tool: Terraform / Pulumi / AWS CDK / Bicep / CloudFormation / none for now / not sure-recommend
 - Infrastructure execution model: developers apply locally / strictly remote — only CI/CD ever applies changes / not sure-recommend (this is independent of the tool choice: it governs where `apply`/`deploy` is allowed to run, not which tool is used)
-- CI/CD runner topology: hosted/managed runners (e.g. GitHub-hosted) / self-hosted or local runners / not sure-recommend
 
-**Group 4 — architecture & ops**
+**Group 4 — CI execution, observability & architecture**
+- CI/CD runner topology: hosted/managed runners (e.g. GitHub-hosted) / self-hosted or local runners / not sure-recommend
 - Observability needs: basic structured logging only / logging + tracing + metrics (OpenTelemetry) / none for now / not sure-recommend; a specific vendor (Datadog, etc.) is named via "Other".
 - Architecture expectations: start as a monolith / modular monolith with clear boundaries / microservices from day one / not sure-recommend
 - Debugging environment: standard local VSCode debugging / needs remote or in-container debugging / not sure
 
-**Group 5 — hard constraints (plain conversational text after Group 4 resolves, not AskUserQuestion — open-ended, so a multiple-choice tool doesn't fit)**
-The only question in this group. Project name and target directory are never asked — target is always the current working directory, and the project name is its basename, both filled into the profile automatically:
+### Architecture suggestion (plain conversational text, after Group 4 resolves, before Group 5)
+
+Before asking the hard-constraints question, synthesize a short (3-6 sentence) architecture recommendation grounded in what's actually been answered so far — language + version, cloud provider, deployment target, and the architecture-expectations answer — and present it to the user as plain text. Be concrete: name the actual structural style, how it maps to the chosen cloud provider (e.g. "modular monolith on AWS ECS Fargate behind an ALB" rather than just "modular monolith"), and one thing to watch as it grows. This always happens, not only when the user answered "not sure":
+- If they answered "not sure — recommend," this suggestion IS the decision — record it as both the "Architecture expectations" and "Architecture suggestion given during interview" fields.
+- If they picked a style explicitly, present the suggestion as a grounding/sanity-check on top of their choice (e.g. confirming it fits their stated cloud provider and scale) and give them a chance to redirect before you write the profile — but don't relitigate a clear choice into a multi-turn debate; one paragraph and move on unless they push back.
+
+**Group 5 — hard constraints (plain conversational text after the architecture suggestion, not AskUserQuestion — open-ended, so a multiple-choice tool doesn't fit)**
+The only question in this group, asked in the same message as the architecture suggestion above. Project name and target directory are never asked — target is always the current working directory, and the project name is its basename, both filled into the profile automatically:
 - Any other hard constraints (compliance, monorepo vs standalone, existing internal conventions to follow)
 
-Once all responses are back (the 4 sequential tool results plus the user's reply to the hard-constraints question), write everything collected into `<staging-dir>/PROJECT_PROFILE.md`, following the structure in this skill's sibling `PROJECT_PROFILE.template.md`. This file is the single shared source of truth every subagent reads — do not let any subagent guess at profile answers itself. The profile's "Project name" field is the current directory's basename; its "Target directory" field is the current working directory (informational, for the record); "Staging directory" records where generation actually happens. Every subagent is still told the staging path directly in its prompt as "the target project directory" — it doesn't need to reconcile the two fields itself.
+Once all responses are back (the 4 sequential tool results, the architecture suggestion's reaction if any, and the user's reply to the hard-constraints question), write everything collected into `<staging-dir>/PROJECT_PROFILE.md`, following the structure in this skill's sibling `PROJECT_PROFILE.template.md`. This file is the single shared source of truth every subagent reads — do not let any subagent guess at profile answers itself. The profile's "Project name" field is the current directory's basename; its "Target directory" field is the current working directory (informational, for the record); "Staging directory" records where generation actually happens. Every subagent is still told the staging path directly in its prompt as "the target project directory" — it doesn't need to reconcile the two fields itself. Resolve "Language/runtime version" to a concrete, real version number before writing it (e.g. "Node 20 LTS", "Python 3.12") — never leave a vague "latest" in the profile for downstream agents to guess at.
 
 ### Self-target guard (run before writing the profile)
 
@@ -93,6 +101,8 @@ Dispatch these 7 subagents in ONE message so they run concurrently. Each only ne
 
 Prompt each with the absolute **staging** directory path (not the real target — see "Staging" above) and an instruction to read `PROJECT_PROFILE.md` there first. **Every agent ends its response with an "Interface" block** stating the exact commands/files later phases need (e.g. `testing-setup` reports the real test command; `lint-setup` reports the real lint/format commands). Capture these — paste them into the Phase 2 prompts.
 
+`architecture-setup` and `infrastructure-setup` must read the profile's **Cloud provider**, **Language/runtime version**, and **Architecture suggestion given during interview** fields — the architecture doc and IaC scaffold should be grounded in what was actually discussed with the user in Phase 0, not re-derived from scratch.
+
 Also pass `testing-setup`, `lint-setup`, `debugging-setup`, `architecture-setup`, and `infrastructure-setup` the absolute path to this skill's sibling `templates/` directory (i.e. `<dirname of this SKILL.md>/templates`) and tell them to check it for a matching stack template before generating a config file from scratch — see "Token efficiency" below.
 
 ## Phase 2 — Dependent parallel setup (fan-out, single message, run_in_background: false)
@@ -111,12 +121,14 @@ Pass all three the same absolute `templates/` path from Phase 1 — this is wher
 
 ## Phase 3 — Meta agent setup (sequential, single agent)
 
-Dispatch `bootstrap-agents-setup` with the staging directory, the absolute `templates/` path, the profile, and a summary of everything Phase 1 and 2 created (file list + Interface blocks). It scaffolds the new project's own `.claude/` folder (project instructions + starter subagents) so the project has agentic tooling from day one — this needs the full picture, so it runs after Phases 1-2, not alongside them.
+Dispatch `bootstrap-agents-setup` with the staging directory, the absolute `templates/` path, the profile, and a summary of everything Phase 1 and 2 created (file list + Interface blocks). It scaffolds the new project's own `.claude/` folder (project instructions + starter subagents) so the project has agentic tooling from day one — this needs the full picture, so it runs after Phases 1-2, not alongside them. It also scaffolds the project for **spec-driven development** — a `specs/` directory, a spec template, and a `CLAUDE.md` workflow section requiring a written, user-approved spec before any non-trivial feature gets implemented — so the agent handed the finished project already works spec-first instead of that being a later retrofit.
 
 ## Phase 4 — Reconciliation (sequential, single agent)
 
 Dispatch `bootstrap-aggregator` with the staging directory and the absolute path to this skill's sibling `scripts/check-drift.sh`. It runs that script first (a fast, deterministic pass checking Makefile ↔ pre-commit ↔ CI command parity, runner topology, infra-apply staging, and `.gitignore` coverage), then re-reads whatever the script can't check (`.claude/CLAUDE.md` accuracy, architecture doc vs. stated scale), fixes any drift it finds, and writes `SETUP-SUMMARY.md` at the (staging) project root with:
 - What was created, by category
+- **How to Run This Project** — the real install/dev/test/lint/build commands (Makefile targets if one was generated, otherwise the raw commands from the Interface blocks), so the user can go from a finished scaffold to a running project without hunting through every generated doc
+- **Next Steps to Continue With the Agent** — concretely how to keep going with Claude Code from here: installing dependencies, opening the project so `CLAUDE.md` loads, and writing the first spec under `specs/` (per `specs/TEMPLATE.md`) before asking the agent to implement it, since the project is set up for spec-driven development
 - A "Manual Next Steps" checklist (installing dependencies, adding CI secrets, running `pre-commit install`, etc. — nothing here should have been silently run for the user)
 - Any inconsistency it found and how it resolved it
 
@@ -127,7 +139,11 @@ Run the single promotion copy described in "Staging" above: `mkdir -p <real-targ
 **Exception:** if the self-target guard fired earlier and the user picked "add missing tooling without overwriting," don't run the blind `cp -a`. Instead, for each file under `<staging-dir>`, copy it only if no file of that same relative path already exists under `<real-target-dir>`; skip and record (path + which agent generated it) anything that would collide. Still `rm -rf <staging-dir>` afterward, and fold the skipped-file list into `SETUP-SUMMARY.md`'s Manual Next Steps so the user knows what to merge by hand.
 
 ## Phase 5 — Report back
-Show the user the real target directory, the path to `SETUP-SUMMARY.md` there, the Manual Next Steps checklist inline, and call out anything the aggregator flagged.
+Show the user the real target directory and the path to `SETUP-SUMMARY.md` there, then inline (don't make them open the file to find these):
+- The **How to Run This Project** commands
+- The **Next Steps to Continue With the Agent** list, ending on how to start the first spec (`specs/TEMPLATE.md` → `specs/<feature>.md`) and have the agent implement against it
+- The Manual Next Steps checklist
+- Anything the aggregator flagged
 
 ## Design notes (why this shape)
 - The interview is sequential and gates everything else — no specialist agent should be guessing at stack/CI/CD/preferences itself.
@@ -136,6 +152,9 @@ Show the user the real target directory, the path to `SETUP-SUMMARY.md` there, t
 - Phase 3 (`agents-setup`) and Phase 4 (`aggregator`) are deliberately sequential and last: they need the full, finished picture (accurate project instructions; drift-checking) — parallelizing them would mean reconciling against half-finished state.
 - No subagent ever runs installs (`npm install`, `pip install`, etc.), runs `terraform apply`/`pulumi up`/any real provisioning command, or touches real CI/CD secrets — they generate config and documentation only; anything that touches the outside world is left as an explicit manual step in `SETUP-SUMMARY.md`. This holds even when the profile says infra execution is "strictly remote": the CI/CD workflow file is generated with an apply *stage*, but it still only runs for real once the human adds real cloud credentials as CI secrets — the pipeline itself never provisions anything during setup.
 - The self-target guard in Phase 0 exists because this skill is distributed as a fork-per-user repo (see the project README's "Fork this project" section), not a single shared install — so "the target directory happens to be the tool's own repo" is a real, easy-to-hit mistake given the target is now always the current working directory (e.g. running the skill from inside the fork itself), not just a hypothetical. A single `test -f` before staging even begins is cheap enough to run unconditionally on every invocation. It asks rather than hard-blocks, because the same trigger also covers a legitimate case: someone deliberately turning the fork itself into their project (e.g. a bootcamp capstone that ships as this repo) and wanting tooling added on top of it without losing the skill source.
+- Language/runtime version and cloud provider are always asked, every run, rather than folded into the "Other" free-text on the language/deployment-target questions — both silently drive downstream generation (the exact base image or version pin in CI/Docker configs; which Terraform provider block, CDK/Bicep/CloudFormation target, and which secret names `cicd-setup` names) and a wrong guess here is expensive to unwind later, so it's worth one more explicit question each rather than inferring.
+- The architecture suggestion is synthesized and shown to the user as plain text (not a further AskUserQuestion round) specifically because it needs to reference answers from *all four* groups (stack, cloud, deployment, scale) at once — no single multiple-choice question could gather that combination, and it's exactly the same "open-ended, so a multiple-choice tool doesn't fit" reasoning that makes Group 5 plain text too. Piggybacking it onto the same message as the Group 5 question avoids adding a whole extra turn to the interview.
+- Spec-driven development is wired in at Phase 3 (`agents-setup`), not as its own phase, because it's fundamentally the same kind of deliverable as the rest of that agent's output — project-level agentic workflow scaffolding — and needs the same full picture (real stack, real commands) to write a `CLAUDE.md` workflow section that isn't generic boilerplate.
 - The infra execution model (local vs. strictly remote) is deliberately a separate interview question from the infra tool choice and from CI/CD runner topology — a team can use Terraform applied locally on hosted runners, or Pulumi applied only via CI on self-hosted runners, and so on. Conflating these would force `cicd-setup` to guess.
 - Generation happens in a scratchpad staging directory, not the real target, even though the real target is now always the current (already-trusted) working directory — a first real run, back when the target could be any arbitrary directory, needed 12 separate subagents to each write outside the trusted tree and produced a permission prompt on essentially every file. The scratchpad staging approach was kept because it's still what makes Phases 0-4 fully prompt-free and keeps the pipeline's only write to the real target collapsed to one `cp -a` at the end (Phase 4.5), which stays reconciled and atomic even though a permission prompt there is no longer the common case.
 

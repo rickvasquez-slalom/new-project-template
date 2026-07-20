@@ -11,13 +11,18 @@ reasoning about it" idea to `bootstrap-aggregator`'s reconciliation pass.
 
 ```
 templates/
-  common/         stack-agnostic files (Makefile skeleton, .editorconfig, ADR template)
+  common/         stack-agnostic files (Makefile skeleton, .editorconfig, ADR template, spec template)
   node/           Node/TypeScript (lint/test config, CI, .vscode/launch.json, .gitignore)
   python/         Python (lint/test config, CI, .vscode/launch.json, .gitignore)
   go/             Go (lint config, CI, pre-commit hook, .vscode/launch.json, .gitignore)
   terraform/      infrastructure-as-code skeleton (main.tf, variables.tf, outputs.tf, backend.tf, .gitignore)
   claude-agents/  starter .claude/agents/ subagents for the NEW project (code-reviewer.md, tdd-developer.md)
 ```
+
+`common/spec-template.md` is the starting point for the new project's spec-driven
+development workflow — `agents-setup` copies it to the new project's own
+`specs/TEMPLATE.md` (same copy-don't-regenerate rule as everything else here),
+where it stays as the pattern every feature spec under `specs/` is created from.
 
 `claude-agents/` is a different layer than the rest: those templates are the
 *output* of `agents-setup` (files it writes into the target project's own

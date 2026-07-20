@@ -19,12 +19,15 @@ You will be given the target directory, the absolute path to this skill's `scrip
    - Does `.claude/CLAUDE.md` accurately describe what's actually in the repo (no dangling references to files that don't exist, no described conventions that contradict the actual configs, including the infra setup)?
    - Does the CI/CD tool match what the profile asked for (not just its internal consistency, which the script already checked)?
    - Does the architecture doc's structural style match the stated scale expectations rather than defaulting to something more complex?
+   - Does the spec-driven development scaffold actually exist and hang together — `specs/TEMPLATE.md`, `specs/README.md`, `.claude/skills/spec-new/SKILL.md` all present, and `.claude/CLAUDE.md`'s "Spec-Driven Development" section describes that workflow accurately rather than referencing files that were never created?
 3. **Fix any drift you find in step 2 directly** (you have Write access for exactly this reason). Note every fix you make, alongside whatever you fixed from step 1's FAILs.
 4. Write `SETUP-SUMMARY.md` at the project root with:
    - `## What Was Created` — grouped by category (Testing, Linting, Pre-commit, MCP, Makefile, Infrastructure, CI/CD, Observability, Architecture, Debugging, Claude Agents), one line per file
+   - `## How to Run This Project` — the real, working commands for this specific project: install dependencies, run the dev server/entrypoint, run tests, run lint/format, build (whichever of these exist for this stack). Prefer the Makefile targets if `makefile-setup` produced one (e.g. `make install`, `make test`); otherwise pull the exact raw commands from the Testing/Lint/Makefile Interface blocks — never a generic placeholder like `npm start` that wasn't actually confirmed for this stack.
+   - `## Next Steps to Continue With the Agent` — a short, concrete sequence for picking this project up in Claude Code: install dependencies, open the project (so `.claude/CLAUDE.md` loads), then write the first feature spec at `specs/<feature-slug>.md` from `specs/TEMPLATE.md` and have the agent implement against it — this project is set up for spec-driven development (per `agents-setup`'s Interface block), so this should point at that workflow specifically, not generic "start coding" advice.
    - `## Manual Next Steps` — a checklist of everything a human still has to do by hand: install dependencies, add CI secrets/env vars, install pre-commit hooks (e.g. `pre-commit install` / `npx husky install`), review generated configs, etc. Pull these from every agent's Interface block — do not leave any "new dependencies needed" or "secrets to add" note buried and unsurfaced.
    - `## Reconciliation Notes` — every drift you found and fixed (from both step 1's script output and step 2's manual checks), or "None — everything was internally consistent." if clean
-5. Report back with a short plain-text version of the same.
+5. Report back with a short plain-text version of the same, including the How to Run This Project commands and the Next Steps to Continue With the Agent list verbatim — the orchestrator shows these inline to the user rather than making them open the file.
 
 ## Constraints
 - Never silently drop an inconsistency — either fix it and say so, or flag it if you're not confident enough to fix it yourself.
